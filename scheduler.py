@@ -34,7 +34,7 @@ class ShipGrid:
             if alive[sid]:
                 self._put(sid, l)
 
-     def _put(self, sid, loc):
+    def _put(self, sid, loc):
         c = (int(self.g.x[loc] // self.cell), int(self.g.y[loc] // self.cell))
         self.cells.setdefault(c, []).append(sid)
         self.pos[sid] = c
@@ -66,3 +66,64 @@ class ShipGrid:
             r += 1
         found.sort()
         return [s for _, s in found[:k]]
+class Scheduler:
+    def __init__(self, g, router, cfg, st, ships, missions):
+        self.g, self.rt, self.cfg, self.st = g, router, cfg, st
+        self.ships, self.missions = ships, missions
+        self.queues = [[] for _ in ships]
+        self.assign = {}                 # mid -> Assign
+        self.key_users = {}              # route key -> set(mid)
+        self.dest_idx = {}               # (res, dest) -> set(mid)   (pending+scheduled)
+        self.src_idx = {}                # (res, origin) -> set(mid)
+        self.rng = random.Random(cfg.seed + 99)
+        self._cell = None
+        for m in missions:
+            self._index(m)
+
+    # ------------------------------------------------------------ bookkeeping
+    def _index(self, m):
+        self.dest_idx.setdefault((m.res, m.d), set()).add(m.id)
+        self.src_idx.setdefault((m.res, m.o), set()).add(m.id)
+
+    def add_mission(self, m):
+        self.missions.append(m)
+        self._index(m)
+
+    def unindex(self, m):
+        self.dest_idx.get((m.res, m.d), set()).discard(m.id)
+        self.src_idx.get((m.res, m.o), set()).discard(m.id)
+
+    def inbound(self, r, p, now):
+        out = []
+        for mid in self.dest_idx.get((r, p), ()):
+            m = self.missions[mid]
+            if m.status == 1:
+                a = self.assign[mid]
+                out.append((max(0.0, a.arrive - now), min(m.amt, a.capl)))
+            elif m.status == 0:
+                out.append((max(0.0, m.deadline - now), m.amt))
+        out.sort()
+        return out
+
+    def outbound(self, r, p):
+        tot = 0.0
+        for mid in self.src_idx.get((r, p), ()):
+            m = self.missions[mid]
+            if m.status in (0, 1):
+                tot += m.amt
+        return tot
+
+    def _cellsize(self):
+        if self._cell is None:
+            side = max(max(self.g.x), max(self.g.y)) + 1
+            self._cell = side / max(1.0, math.sqrt(len(self.ships) / 2.0))
+        return self._cell
+
+    def refront(self, sid):
+        s, q = self.ships[sid], self.queues[sid]
+        if q:
+            s.loc = self.missions[q[-1].mid].d
+            s.t = max(q[-1].arrive, s.min_t)
+        else:
+            s.loc, s.t = s.loc0, max(s.t0, s.min_t)
+
