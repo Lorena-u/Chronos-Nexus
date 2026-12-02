@@ -101,3 +101,251 @@ class Simulation:
         t2 = time.perf_counter()
         self.sched_used = self.sched.plan_all(mids, 0.0, sm, cfg.time_budget_s * 0.5)
         self.sched_time = time.perf_counter() - t2
+
+     # ------------------------------------------------------------------ transfers
+    def process_transfers(self, upto):
+        g, sched = self.g, self.sched
+        for sid, q in enumerate(sched.queues):
+            i = self.cursor[sid]
+            if i > len(q):
+                i = len(q)
+            sp = sched.ships[sid]
+            while i < len(q):
+                a = q[i]
+                m = sched.missions[a.mid]
+                if not a.loaded:
+                    if a.load >= upto:
+                        break
+                    amt = min(m.amt, a.capl, max(0.0, g.stock[m.res][m.o]))
+                    g.stock[m.res][m.o] -= amt
+                    a.cargo, a.loaded = amt, True
+                    a.ok = (self.rng.random() < a.psucc) and amt > 0
+                    self.dispatched += 1
+                    self.dist += a.dist; self.fuel += a.fuel
+                    self.tcost += sp.opc * (a.arrive - a.depart) + FUEL_PRICE * a.fuel
+                    self.risk += 1.0 - a.psucc
+                if a.done:
+                    i += 1
+                    continue
+                if a.arrive >= upto:
+                    break
+                a.done = True
+                sched.unindex(m)
+                if a.ok:
+                    cp = g.cap[m.res][m.d]
+                    s = g.stock[m.res][m.d] + a.cargo
+                    if s > cp:
+                        self.waste += s - cp; s = cp
+                    g.stock[m.res][m.d] = s
+                    m.status = 2
+                    self.completed += 1
+                    self.delivered[m.res] += a.cargo
+                    late = max(0.0, a.arrive - m.deadline)
+                    if late > 0:
+                        self.late += 1
+                    self.value_done += m.prio * m.imp * math.exp(-late / 24.0) * min(1.0, a.cargo / m.amt)
+                    if m.d in self.new_colonies_set:
+                        self.colony_served.add(m.d)
+                else:
+                    m.status = 3
+                    self.failed += 1
+                    self.lost_cargo += a.cargo
+                i += 1
+            self.cursor[sid] = i
+
+    new_colonies_set = frozenset()
+
+        # ------------------------------------------------------------------ daily dynamics
+    def consume_day(self):
+        g = self.g
+        loss = {}
+        for r in range(NR):
+            pr, co, sk, cp = g.prod[r], g.cons[r], g.stock[r], g.cap[r]
+            self.demand_w += sum(co) * RES_IMP[r]
+            for p in range(g.n):
+                s = sk[p] + pr[p] - co[p]
+                if s < 0:
+                    un = -s
+                    s = 0.0
+                    self.shortage_units += un
+                    self.shortage_w += un * RES_IMP[r]
+                    self.short_pairs.add((r, p))
+                    if SURV_W[r] > 0:
+                        loss[p] = loss.get(p, 0.0) + SURV_W[r] * min(1.0, un / co[p])
+                elif s > cp[p]:
+                    self.waste += s - cp[p]
+                    s = cp[p]
+                sk[p] = s
+        tw = sum(SURV_W)
+        for p, acc in loss.items():
+            lost = g.pop[p] * 0.02 * acc / tw
+            g.pop[p] -= lost
+            self.pop_lost += lost
+
+        # ------------------------------------------------------------------ events
+    def _reinsert(self, freed, t):
+        if freed:
+            self.sched.insert(freed, t)
+
+    def _edge_changed(self, e, t):
+        keys = self.rt.invalidate_edges([e])
+        aff = self.sched.affected_by_keys(keys, t)
+        total = sum(len(q) for q in self.sched.queues)
+        nassign = sum(len(self.sched.queues[s]) - i for s, i in aff.items())
+        decision = self.meta.replan(nassign, total)
+        if decision == "full":
+            self.rt.clear()
+            freed = self.sched.all_unstarted(t)
+            self.sched.plan_all(list(dict.fromkeys(freed + self.sched.pending(t))), t, "greedy", self.cfg.time_budget_s * 0.1)
+            self.st.add("full_replans")
+            return len(freed)
+        freed = []
+        for sid, idx in aff.items():
+            freed += self.sched.cut(sid, idx)
+        self._reinsert(freed, t)
+        self.st.add("missions_recomputed", len(freed))
+        return len(freed)
+
+    def _pairs_check(self, pairs, t):
+        L = self.cfg.lookahead_days * 24.0
+        demands = []
+        for (r, p) in pairs:
+            self.planner.touch(r, p, t)
+            ts = self.planner.first_shortage(r, p, t)
+            if ts is not None and ts <= L:
+                need = self.planner.need(r, p, t, self.planner.cover(t, L))
+                if need >= 20:
+                    demands.append((r, p, ts, need))
+        if demands:
+            new = self.planner.allocate(demands, t)
+            for m in new:
+                self.sched.add_mission(m)
+            self.proactive_missions += len(new)
+            self._reinsert([m.id for m in new], t)
+
+    def _emergency(self, mid, t):
+        self.sched.insert([mid], t)
+        m = self.sched.missions[mid]
+        if m.status == 1:
+            return
+        g = self.g
+        cands = sorted((s for s in self.sched.ships if s.alive and s.caps & m.need == m.need),
+                       key=lambda s: g.euclid(s.loc, m.o))[:3]
+        for sp in cands:                       # pre-empt unstarted lower-priority work on nearby ships
+            freed = self.sched.cut(sp.id, self.sched.first_unstarted(sp.id, t))
+            self.sched.insert([mid] + freed, t)
+            self.st.add("preemptions")
+            if m.status == 1:
+                return
+
+    def _new_mission(self, o, res, amt, prio, dl_h, t):
+        g = self.g
+        d = o
+        for _ in range(3):
+            adj = g.adj[d]
+            d = g.arc_to[self.rng.choice(adj)] if adj else d
+        if d == o:
+            return None
+        m = make_mission(len(self.sched.missions), o, d, res, amt, t, t + dl_h, prio,
+                         round(self.rng.uniform(1.0, 2.0), 2))
+        self.sched.add_mission(m)
+        return m.id
+
+    def handle(self, t, kind, args):
+        g, sched = self.g, self.sched
+        self.event_counts[kind] = self.event_counts.get(kind, 0) + 1
+        touched = []
+        if kind in ("wormhole_collapse", "route_blocked", "pirate_blockade"):
+            (e, sev, r) = args
+            g.avail[e] = False
+            if kind != "wormhole_collapse":
+                self.push_event(t + 48 + 72 * sev, "route_restored", e, 0, 0)
+            self._edge_changed(e, t)
+        elif kind == "route_restored":
+            g.avail[args[0]] = True
+        elif kind == "route_danger":
+            (e, sev, r) = args
+            g.risk[e] = min(0.9, g.risk[e] * (1 + 2 * sev) + 0.05 * sev)
+            g.refresh_edge(e)
+            self._edge_changed(e, t)
+        elif kind == "ship_destroyed":
+            (sid, sev, r) = args
+            sp = sched.ships[sid]
+            if not sp.alive:
+                return
+            sp.alive = False
+            q = sched.queues[sid]
+            idx = len(q)
+            for i, a in enumerate(q):
+                if not a.done and a.load >= t:
+                    idx = i; break
+                if not a.done and a.load < t and a.arrive > t:
+                    pass
+                    # assignments already loaded and in flight are lost with the ship
+            for a in q[:idx]:
+                if not a.done and a.arrive > t:
+                    a.done = True
+                    if not a.loaded:
+                        self.process_transfers(t)
+                    sched.missions[a.mid].status = 3
+                    sched.unindex(sched.missions[a.mid])
+                    self.failed += 1
+                    self.lost_cargo += a.cargo
+            freed = sched.cut(sid, idx)
+            self._reinsert(freed, t)
+        elif kind == "ship_failure":
+            (sid, sev, r) = args
+            sp = sched.ships[sid]
+            if not sp.alive:
+                return
+            sp.min_t = max(sp.min_t, t + 24 + 48 * sev)
+            freed = sched.cut(sid, sched.first_unstarted(sid, t))
+            self._reinsert(freed, t)
+        elif kind == "production_drop":
+            (p, sev, r) = args
+            g.prod[r][p] *= (1.0 - 0.6 * sev)
+            touched.append((r, p))
+        elif kind == "resource_unavailable":
+            (p, sev, r) = args
+            lost = g.prod[r][p]
+            g.prod[r][p] = 0.0
+            self.push_event(t + 72, "prod_restore", p, lost, r)
+            touched.append((r, p))
+        elif kind == "prod_restore":
+            (p, lost, r) = args
+            g.prod[r][p] += lost
+        elif kind == "population_surge":
+            (p, sev, r) = args
+            f = 1.0 + 0.5 * sev
+            g.pop[p] *= f
+            self.total_pop += g.pop[p] * (1 - 1 / f)
+            for rr in range(NR):
+                g.cons[rr][p] *= f
+                touched.append((rr, p))
+        elif kind == "new_colony":
+            (xy, sev, r) = args
+            self._new_colony(xy, t)
+        elif kind == "priority_mission":
+            (p, sev, r) = args
+            mid = self._new_mission(p, r, self.rng.randint(100, 400), 9 + (sev > 0.7), 24 + 48 * (1 - sev), t)
+            if mid is not None:
+                self._emergency(mid, t)
+        elif kind == "emergency_medical":
+            (p, sev, r) = args
+            cand = self.rt.nearest_targets(p, PID["emergency"],
+                                           lambda v: self.planner._avail(4, v) > 150, 1, 3000.0)
+            if cand:
+                m = make_mission(len(sched.missions), cand[0][0], p, 4, self.rng.randint(100, 300), t,
+                                 t + 24 + 36 * (1 - sev), 10, 2.0)            # assignments already loaded and in flight are lost with the ship
+                sched.add_mission(m)
+                self._emergency(m.id, t)
+        elif kind == "facility_done":
+            f = self.facs[args[0]]
+            for rr, imp in f.res.items():
+                g.prod[rr][f.pid] = max(0.0, g.prod[rr][f.pid] + imp)
+                touched.append((rr, f.pid))
+            self.built_value += f.value
+        if touched:
+            self._pairs_check(touched, t)
+
+            
