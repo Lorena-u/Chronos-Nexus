@@ -348,4 +348,106 @@ class Simulation:
         if touched:
             self._pairs_check(touched, t)
 
+    def _new_colony(self, xy, t):
+        g, rng = self.g, self.rng
+        pop = int(rng.uniform(500, 4000))
+        prod, cons, stock, cap = [], [], [], []
+        from .generator import CPC
+        for r in range(NR):
+            c = max(1.0, pop / 1000.0 * CPC[r])
+            prod.append(c * 0.5); cons.append(c); stock.append(c * rng.uniform(2, 8)); cap.append(max(500.0, c * 60))
+        p = g.add_planet(xy[0], xy[1], pop, 1, 0, 0.5, 1, prod, cons, stock, cap)
+        near = sorted(range(p), key=lambda i: g.euclid(i, p))[:4]
+        new_edges = []
+        for q in near:
+            d = g.euclid(p, q) * 1.1
+            tm = d / 10.0
+            new_edges.append(g.add_edge(p, q, d, tm, tm * 0.8, tm * 1.5, d * 1.3, 0.08, 500, 0.97))
+        self.rt.landmarks_insert(new_edges)
+        self.rt.drop_failed()
+        self.total_pop += pop
+        self.new_colonies.append(p)
+        self.new_colonies_set = set(self.new_colonies)
+        self.cursor_ok = True
+        self._pairs_check([(r, p) for r in range(NR)], t)
+
+    # ------------------------------------------------------------------ main loop
+    def run(self):
+        cfg, sched = self.cfg, self.sched
+        T0 = time.perf_counter()
+        self.initial_plan()
+        L = cfg.lookahead_days * 24.0
+        for day in range(cfg.horizon_days):
+            d0, d1 = day * 24.0, (day + 1) * 24.0
+            if day > 0:
+                for m in sched.missions:                       # expire hopeless pending missions
+                    if m.status == 0 and m.deadline < d0:
+                        m.status = 4
+                        sched.unindex(m)
+                demands = self.planner.scan(d0, L)
+                if demands:
+                    new = self.planner.allocate(demands, d0)
+                    for m in new:
+                        sched.add_mission(m)
+                    self.proactive_missions += len(new)
+                    sched.insert([m.id for m in new], d0)
+                pend = sched.pending(d0)
+                if pend:
+                    sched.insert(sorted(pend, key=lambda i: -sched.missions[i].prio)[:300], d0)
+            while self.evq and self.evq[0][0] < d1:
+                t, _, kind, args = heapq.heappop(self.evq)
+                self.process_transfers(t)
+                tt = time.perf_counter()
+                self.handle(t, kind, args)
+                dt = time.perf_counter() - tt
+                if kind in self.EXTERNAL:
+                    self.replan_times.append(dt)
+            self.process_transfers(d1)
+            self.consume_day()
+        self.exec_time = time.perf_counter() - T0 + self.gen_time * 0
+        return self.report()
+
+    EXTERNAL = {"wormhole_collapse", "route_blocked", "pirate_blockade", "ship_destroyed", "ship_failure",
+                "production_drop", "resource_unavailable", "population_surge", "new_colony",
+                "priority_mission", "emergency_medical", "route_danger"}
+
+    # ------------------------------------------------------------------ reporting
+    def route_reduction_sample(self, n=60):
+        g, rt = self.g, self.rt
+        rng = random.Random(3)
+        pairs = [(m.o, m.d) for m in rng.sample(self.sched.missions, min(n, len(self.sched.missions)))]
+        dij = alt = 0
+        for (s, d) in pairs:
+            if s == d:
+                continue
+            _, a = rt._astar(s, d, PID["balanced"], False)
+            _, b = rt._astar(s, d, PID["balanced"], True)
+            dij += a; alt += b
+        return dij, alt
+    def report(self):
+        st, c = self.st, self.st.c
+        M = self.sched.missions
+        tot_val = sum(m.prio * m.imp for m in M) or 1.0
+        survival = 1.0 - self.pop_lost / max(1.0, self.total_pop)
+        security = 1.0 - self.shortage_w / max(1.0, self.demand_w)
+        mission = min(1.0, self.value_done / tot_val)
+        dev = min(1.0, self.built_value / self.lp_bound) if self.lp_bound > 0 else 0.0
+        exp = (len(self.colony_served) / len(self.new_colonies)) if self.new_colonies else 1.0
+        gross = 400 * survival + 200 * security + 150 * mission + 150 * dev + 50 * exp
+        disp = max(1, self.dispatched)
+        pen = (20 * min(1.0, self.tcost / disp / 500.0) + 20 * min(1.0, self.risk / disp / 0.5)
+               + 20 * min(1.0, self.waste / max(1.0, sum(sum(s) for s in self.g.cap))) + 30 * self.failed / disp)
+        civ = gross - pen
+        dij, alt = self.route_reduction_sample()
+        ratio = dij / max(1, alt)
+        naive_nodes = c["nodes_explored"] * ratio
+        states = c["nodes_explored"] + c["cand_evals"] + c["dp_cells"] + c["bnb_nodes"] + c["flow_arcs"] + c["pareto_labels"]
+        naive = naive_nodes + c["naive_cand_evals"] + c["naive_knap_cells"] + c["naive_flow_arcs"]
+        reduction = 100.0 * (1.0 - states / naive) if naive > 0 else 0.0
+        unsched = sum(1 for m in M if m.status in (0, 4))
+        incomplete = sum(1 for m in M if m.status == 1)
+        mem = peak_mem_mb()
+        rp = self.replan_times
+        return {
+
             
