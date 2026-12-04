@@ -309,6 +309,22 @@ class Scheduler:
         self.commit(recs, drop)
 
     # ------------------------------------------------------------ event support
+
+    def commit(self, recs, drop):
+        """Install decoded assignments: queue per ship, route-key index, mission status."""
+        touched = set()
+        for a in recs:
+            self.assign[a.mid] = a
+            self.queues[a.sid].append(a)
+            for k in a.keys:
+                self.key_users.setdefault(k, set()).add(a.mid)
+            self.missions[a.mid].status = 1
+            touched.add(a.sid)
+        for mid in drop:
+            self.missions[mid].status = 0
+        for sid in touched:
+            self.refront(sid)
+
     def _unlink(self, a):
         for k in a.keys:
             s = self.key_users.get(k)
