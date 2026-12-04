@@ -16,16 +16,12 @@ from .router import Router
 from .scheduler import FUEL_PRICE, Scheduler
 from .stats import Stats
 
-try:
-    import resource
-except ImportError:      # Windows
-    resource = None
-
 def peak_mem_mb():
-    if resource is None:
-        return float("nan")
-    v = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return v / 1e6 if sys.platform == "darwin" else v / 1024.0
+    if not tracemalloc.is_tracing():
+        return 0.0
+
+    _, peak = tracemalloc.get_traced_memory()
+    return peak / (1024 * 1024)
 
 class Simulation:
     def __init__(self, cfg: Config, dataset="small", sizes=None):
@@ -64,6 +60,7 @@ class Simulation:
         self.predicted = []              # predicted shortages at t=0
         self.proactive_missions = 0
         self.infra_info = {}
+        self._memory_measurement = "tracemalloc (Python-tracked peak memory during simulation)"
 
     # ------------------------------------------------------------------ helpers
     def push_event(self, t, kind, *args):
@@ -375,6 +372,13 @@ class Simulation:
     # ------------------------------------------------------------------ main loop
     def run(self):
         cfg, sched = self.cfg, self.sched
+
+        tracing_started_here = not tracemalloc.is_tracing()
+        if tracing_started_here:
+            tracemalloc.start()
+
+        tracemalloc.reset_peak()
+
         T0 = time.perf_counter()
         self.initial_plan()
         L = cfg.lookahead_days * 24.0
@@ -406,7 +410,13 @@ class Simulation:
             self.process_transfers(d1)
             self.consume_day()
         self.exec_time = time.perf_counter() - T0 + self.gen_time * 0
-        return self.report()
+
+        result = self.report()
+
+        if tracing_started_here:
+            tracemalloc.stop()
+
+        return result
 
     EXTERNAL = {"wormhole_collapse", "route_blocked", "pirate_blockade", "ship_destroyed", "ship_failure",
                 "production_drop", "resource_unavailable", "population_surge", "new_colony",
