@@ -1,0 +1,46 @@
+[
+ {
+  "supply": "ample",
+  "method": "greedy nearest",
+  "demands": 55,
+  "units_needed": 40218,
+  "unmet_units": 14,
+  "transport_cost": 21960,
+  "shortage_penalty": 251,
+  "total_objective": 22210,
+  "time_s": 0.004
+ },
+ {
+  "supply": "ample",
+  "method": "min-cost flow",
+  "demands": 55,
+  "units_needed": 40218,
+  "unmet_units": 0,
+  "transport_cost": 21976,
+  "shortage_penalty": 241,
+  "total_objective": 22217,
+  "time_s": 0.013
+ },
+ {
+  "supply": "scarce",
+  "method": "greedy nearest",
+  "demands": 55,
+  "units_needed": 40218,
+  "unmet_units": 7991,
+  "transport_cost": 27404,
+  "shortage_penalty": 126331,
+  "total_objective": 153735,
+  "time_s": 0.005
+ },
+ {
+  "supply": "scarce",
+  "method": "min-cost flow",
+  "demands": 55,
+  "units_needed": 40218,
+  "unmet_units": 7933,
+  "transport_cost": 27477,
+  "shortage_penalty": 125472,
+  "total_objective": 152949,
+  "time_s": 0.029
+ }
+]

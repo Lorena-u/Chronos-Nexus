@@ -2,7 +2,8 @@
 import heapq
 import math
 import random
-import sys
+import threading
+import tracemalloc
 import time
 
 from .config import Config
@@ -15,16 +16,12 @@ from .router import Router
 from .scheduler import FUEL_PRICE, Scheduler
 from .stats import Stats
 
-try:
-    import resource
-except ImportError:      # Windows
-    resource = None
-
 def peak_mem_mb():
-    if resource is None:
-        return float("nan")
-    v = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return v / 1e6 if sys.platform == "darwin" else v / 1024.0
+    if not tracemalloc.is_tracing():
+        return 0.0
+
+    _, peak = tracemalloc.get_traced_memory()
+    return peak / (1024 * 1024)
 
 class Simulation:
     def __init__(self, cfg: Config, dataset="small", sizes=None):
@@ -63,6 +60,7 @@ class Simulation:
         self.predicted = []              # predicted shortages at t=0
         self.proactive_missions = 0
         self.infra_info = {}
+        self._memory_measurement = "tracemalloc (Python-tracked peak memory during simulation)"
 
     # ------------------------------------------------------------------ helpers
     def push_event(self, t, kind, *args):
@@ -374,6 +372,13 @@ class Simulation:
     # ------------------------------------------------------------------ main loop
     def run(self):
         cfg, sched = self.cfg, self.sched
+
+        tracing_started_here = not tracemalloc.is_tracing()
+        if tracing_started_here:
+            tracemalloc.start()
+
+        tracemalloc.reset_peak()
+
         T0 = time.perf_counter()
         self.initial_plan()
         L = cfg.lookahead_days * 24.0
@@ -405,13 +410,76 @@ class Simulation:
             self.process_transfers(d1)
             self.consume_day()
         self.exec_time = time.perf_counter() - T0 + self.gen_time * 0
-        return self.report()
+
+        result = self.report()
+
+        if tracing_started_here:
+            tracemalloc.stop()
+
+        return result
 
     EXTERNAL = {"wormhole_collapse", "route_blocked", "pirate_blockade", "ship_destroyed", "ship_failure",
                 "production_drop", "resource_unavailable", "population_surge", "new_colony",
                 "priority_mission", "emergency_medical", "route_danger"}
 
     # ------------------------------------------------------------------ reporting
+    def _start_memory_measurement(self):
+        """Start per-run peak RSS sampling, with a stdlib fallback."""
+        if psutil is not None:
+            self._memory_process = psutil.Process()
+            self._memory_peak_rss = self._memory_process.memory_info().rss
+            self._memory_stop = threading.Event()
+
+            def sample_rss():
+                while not self._memory_stop.wait(0.01):
+                    try:
+                        self._memory_peak_rss = max(
+                            self._memory_peak_rss, self._memory_process.memory_info().rss
+                        )
+                    except psutil.Error:
+                        break
+            self._memory_thread = threading.Thread(target=sample_rss, daemon=True)
+            self._memory_thread.start()
+            self._memory_measurement = "process_rss_sampled_mb"
+            return
+        
+        # Portable fallback: measures Python allocations made during run(), not
+        # the complete process RSS or allocations made during __init__.
+        self._owns_memory_trace = not tracemalloc.is_tracing()
+        if self._owns_memory_trace:
+            tracemalloc.start()
+        self._memory_trace_active = tracemalloc.is_tracing()
+        if self._memory_trace_active:
+            self._memory_start_current, _ = tracemalloc.get_traced_memory()
+        self._memory_measurement = "tracemalloc_run_increment_mb"
+
+    def _measured_peak_memory_mb(self):
+        """Stop memory sampling and return the peak memory observed in run()."""
+        if self._memory_peak_mb_cache is not None:
+            return self._memory_peak_mb_cache
+        if self._memory_process is not None:
+            if self._memory_stop is not None:
+                self._memory_stop.set()
+            if self._memory_thread is not None:
+                self._memory_thread.join(timeout=0.2)
+            try:
+                self._memory_peak_rss = max(
+                    self._memory_peak_rss, self._memory_process.memory_info().rss
+                )
+            except psutil.Error:
+                pass
+
+            self._memory_peak_mb_cache = self._memory_peak_rss / (1024.0 * 1024.0)
+        elif self._memory_trace_active and tracemalloc.is_tracing():
+            _, peak = tracemalloc.get_traced_memory()
+            incremental_peak = max(0, peak - self._memory_start_current)
+            self._memory_peak_mb_cache = incremental_peak / (1024.0 * 1024.0)
+            if self._owns_memory_trace:
+                tracemalloc.stop()
+        else:
+            self._memory_peak_mb_cache = 0.0
+        return self._memory_peak_mb_cache
+
     def route_reduction_sample(self, n=60):
         g, rt = self.g, self.rt
         rng = random.Random(3)
@@ -481,9 +549,17 @@ class Simulation:
             "event_counts": dict(self.event_counts),
             "infrastructure": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in self.infra_info.items()},
             "scheduler_used": self.sched_used, "initial_scheduling_s": round(self.sched_time, 3),
+            "initial_scheduler_budget_s": round(self.cfg.time_budget_s * 0.5, 3),
+            "initial_scheduler_budget_overrun_s": round(
+                max(0.0, self.sched_time - self.cfg.time_budget_s * 0.5), 3
+            ),
+            "planning_budget_scope": (
+                "soft budget for initial scheduler optimization; not a hard cap on total simulation runtime"
+            ),
             "initial_allocation_s": round(self.alloc_time, 3),
             "total_execution_time_s": round(self.exec_time, 3), "generation_time_s": round(self.gen_time, 3),
             "peak_memory_mb": round(mem, 1),
+            "memory_measurement": self._memory_measurement,
             "predicted_shortages_at_t0": len(self.predicted),
             "predicted_examples": self.predicted[:5],
             "final_competition_score": round(civ - 0.5 * self.exec_time - 0.02 * mem - 10 * self.risk / disp, 1),
