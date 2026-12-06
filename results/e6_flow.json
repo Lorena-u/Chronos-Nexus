@@ -8,7 +8,7 @@
   "transport_cost": 21960,
   "shortage_penalty": 251,
   "total_objective": 22210,
-  "time_s": 0.004
+  "time_s": 0.006
  },
  {
   "supply": "ample",

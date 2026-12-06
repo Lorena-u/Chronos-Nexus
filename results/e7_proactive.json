@@ -1,23 +1,23 @@
 [
  {
   "policy": "proactive (14-day look-ahead)",
-  "shortage_units": 360,
-  "shortage_pairs": 28,
+  "shortage_units": 438,
+  "shortage_pairs": 26,
   "survival": 1.0,
   "score": 887.0
  },
  {
   "policy": "short look-ahead (3 days)",
-  "shortage_units": 1306,
-  "shortage_pairs": 34,
+  "shortage_units": 1425,
+  "shortage_pairs": 36,
   "survival": 0.9999,
-  "score": 892.2
+  "score": 888.2
  },
  {
   "policy": "reactive (1 day)",
-  "shortage_units": 7384,
-  "shortage_pairs": 70,
+  "shortage_units": 7772,
+  "shortage_pairs": 72,
   "survival": 0.9996,
-  "score": 863.6
+  "score": 878.5
  }
 ]

@@ -1,18 +1,18 @@
 [
  {
   "replanning": "incremental",
-  "avg_replan_ms": 1.65,
-  "max_replan_ms": 210.8,
-  "missions_recomputed": 3,
+  "avg_replan_ms": 6.07,
+  "max_replan_ms": 807.0,
+  "missions_recomputed": 2,
   "score": 887.0,
-  "total_time_s": 1.34
+  "total_time_s": 3.24
  },
  {
   "replanning": "full",
-  "avg_replan_ms": 22.48,
-  "max_replan_ms": 258.8,
+  "avg_replan_ms": 71.52,
+  "max_replan_ms": 770.3,
   "missions_recomputed": 0,
-  "score": 893.4,
-  "total_time_s": 3.24
+  "score": 892.6,
+  "total_time_s": 9.2
  }
 ]

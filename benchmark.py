@@ -145,7 +145,7 @@ def e5_infra():
         lp = lp_upper_bound(fs, budget)
         for mode in ("greedy", "bnb", "dp", "core"):
             if mode == "dp" and n > 1500:
-                pass
+                continue
             st = Stats(); t = time.perf_counter()
             ch, val, how = solve(fs, budget, mode, st)
             dt = time.perf_counter() - t
