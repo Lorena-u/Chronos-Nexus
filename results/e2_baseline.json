@@ -3,22 +3,22 @@
   "dataset": "small",
   "config": "naive baseline",
   "score": 904.2,
-  "time_s": 0.65,
-  "mem_MB": 31.4,
+  "time_s": 2.18,
+  "mem_MB": 0.6,
   "states": 240827,
-  "replan_ms": 12.46,
+  "replan_ms": 41.92,
   "shortage": 50,
   "completed": 79
  },
  {
   "dataset": "small",
   "config": "Chronos (ours)",
-  "score": 903.1,
-  "time_s": 1.74,
-  "mem_MB": 31.4,
-  "states": 211033,
-  "replan_ms": 0.29,
-  "shortage": 59,
-  "completed": 73
+  "score": 894.7,
+  "time_s": 2.0,
+  "mem_MB": 0.5,
+  "states": 83927,
+  "replan_ms": 0.87,
+  "shortage": 202,
+  "completed": 74
  }
 ]

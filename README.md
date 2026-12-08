@@ -10,7 +10,7 @@ No external optimization libraries are used. The algorithms, including A*/ALT, P
 
 ---
 
- 1. Quick Start
+## 1. Quick Start
 
 **Requirements:** Python 3.9 or newer.
 
@@ -46,7 +46,7 @@ python3 benchmark.py --xl
 
 The benchmark generates JSON result files and, when Matplotlib is installed, PNG charts in the `results/` directory.
 
- Main arguments
+### Main arguments
 
 | Argument | Description | Default |
 |---|---|---|
@@ -57,7 +57,7 @@ The benchmark generates JSON result files and, when Matplotlib is installed, PNG
 | `--sched` | Scheduler selection | `auto` |
 | `--json` | Saves the simulation report as JSON | None |
 
- Repository structure
+### Repository structure
 
 | File | Responsibility |
 |---|---|
@@ -75,13 +75,13 @@ The benchmark generates JSON result files and, when Matplotlib is installed, PNG
 
 ---
 
- 2. Formal Problem Definition
+## 2. Formal Problem Definition
 
 The system operates on a dynamic weighted graph:
 
-\[
+$$
 G=(V,E)
-\]
+$$
 
 where:
 
@@ -107,7 +107,7 @@ The main objective is to maximize the Civilization Score while maintaining feasi
 
 ---
 
- 3. Assumptions
+## 3. Assumptions
 
 The simulation uses the following assumptions:
 
@@ -126,23 +126,26 @@ The simulation uses the following assumptions:
 
 ---
 
- 4. Mathematical Formulation
+## 4. Mathematical Formulation
 
- 4.1 Routing
+### 4.1 Routing
 
 Each route has a cost depending on the mission profile:
 
-\[
+$$
 c_\pi(e)=w_1dist(e)+w_2fuel(e)
+$$
+
+$$
 +w_3\left(time(e)+0.25(t_{max}-t_{min})\right)
 +w_4(1-p(e))
-\]
+$$
 
 where:
 
-\[
+$$
 p(e)=(1-risk(e))\cdot rel(e)
-\]
+$$
 
 The mission profile determines the importance of distance, fuel, time, and risk.
 
@@ -154,30 +157,30 @@ The mission profile determines the importance of distance, fuel, time, and risk.
 
 Emergency missions use Pareto search over travel time, fuel consumption, and route failure probability.
 
- 4.2 Resource Allocation
+### 4.2 Resource Allocation
 
 For each resource, the system considers supply nodes, demand nodes, and transportation costs.
 
 The objective is to minimize transportation cost and shortage penalties:
 
-\[
+$$
 \min \sum_{s,d}x_{sd}\frac{c_{sd}}{300}
 +\sum_d\pi_du_d
-\]
+$$
 
 Subject to:
 
-\[
+$$
 \sum_d x_{sd}\leq a_s
-\]
+$$
 
-\[
+$$
 \sum_s x_{sd}+u_d=n_d
-\]
+$$
 
-\[
+$$
 x_{sd}\geq0,\quad u_d\geq0
-\]
+$$
 
 where:
 
@@ -189,7 +192,7 @@ where:
 
 Suppliers maintain a reserve of 10 days of their own consumption.
 
- 4.3 Mission Scheduling
+### 4.3 Mission Scheduling
 
 Each mission has an origin, destination, resource, amount, release time, deadline, priority, and importance.
 
@@ -197,9 +200,9 @@ The scheduler evaluates possible spacecraft assignments using mission value, rel
 
 A simplified objective is:
 
-\[
+$$
 \max\sum_{m\in M}net(m)
-\]
+$$
 
 The schedule must respect:
 
@@ -210,27 +213,27 @@ The schedule must respect:
 - Mission release times and deadlines.
 - Sequential spacecraft availability.
 
- 4.4 Infrastructure Selection
+### 4.4 Infrastructure Selection
 
 Infrastructure construction is modeled as a 0/1 knapsack problem:
 
-\[
+$$
 \max\sum_i v_ix_i
-\]
+$$
 
 Subject to:
 
-\[
+$$
 \sum_i c_ix_i\leq B
-\]
+$$
 
-\[
+$$
 x_i\in\{0,1\}
-\]
+$$
 
 where \(v_i\) is facility value and \(c_i\) is construction cost.
 
- 4.5 Civilization Score
+### 4.5 Civilization Score
 
 The simulator evaluates civilization performance using survival, security, mission success, development, and expansion.
 
@@ -238,15 +241,15 @@ The score also considers transportation cost, risk, waste, and failed missions.
 
 The final reported score includes computational cost:
 
-\[
+$$
 FinalScore=Civ-0.5T-0.02Memory-10\frac{risk}{dispatched}
-\]
+$$
 
 where \(T\) is execution time in seconds and `Memory` is measured in MB.
 
 ---
 
- 5. System Architecture and Data Structures
+## 5. System Architecture and Data Structures
 
 Chronos Nexus is divided into modules, each responsible for a specific optimization task.
 
@@ -267,9 +270,9 @@ The modular architecture allows each algorithm to operate independently while sh
 
 ---
 
- 6. Algorithm Design
+## 6. Algorithm Design
 
- 6.1 Dijkstra and A* with ALT
+### 6.1 Dijkstra and A* with ALT
 
 Dijkstra is implemented as a baseline shortest-path algorithm.
 
@@ -277,9 +280,9 @@ A* with ALT uses landmark distances to estimate the remaining cost to the destin
 
 The heuristic is:
 
-\[
+$$
 h(v)=\max_{L}|d(L,t)-d(L,v)|
-\]
+$$
 
 Landmark distances are calculated using static base costs. This allows the heuristic to remain a lower bound when routes are removed or their costs increase.
 
@@ -294,7 +297,42 @@ New connections are handled through incremental landmark updates.
 5. Update neighboring nodes.
 6. Stop when the destination is reached.
 
- 6.2 Bounded Pareto Search
+#### Pseudocode: A* with ALT
+
+```text
+A_STAR_ALT(source, destination):
+
+    initialize distance[source] = 0
+    initialize priority queue
+    insert source into priority queue
+
+    while priority queue is not empty:
+
+        current = extract node with lowest priority
+
+        if current == destination:
+            return reconstruct path
+
+        for each neighbor of current:
+
+            new_cost = distance[current] + edge_cost(current, neighbor)
+
+            if new_cost < distance[neighbor]:
+
+                distance[neighbor] = new_cost
+                previous[neighbor] = current
+
+                heuristic = ALT(current, destination)
+                priority = new_cost + heuristic
+
+                insert or update neighbor in priority queue
+
+    return no path
+```
+
+This pseudocode describes the main A* search process. The ALT heuristic uses precomputed landmark distances.
+
+### 6.2 Bounded Pareto Search
 
 Emergency missions require more than one optimization objective.
 
@@ -314,7 +352,7 @@ To reduce the search space, the implementation uses:
 
 The resulting Pareto front is approximate rather than guaranteed to contain every optimal route.
 
- 6.3 Minimum-Cost Flow
+### 6.3 Minimum-Cost Flow
 
 Resource allocation uses the successive shortest path algorithm with Johnson potentials.
 
@@ -329,7 +367,40 @@ The algorithm:
 
 The implementation also limits the number of candidate suppliers per demand.
 
- 6.4 Mission Scheduling: Greedy, GA and Local Search
+#### Pseudocode: Minimum-Cost Flow
+
+```text
+MIN_COST_FLOW(network):
+
+    initialize total_flow = 0
+    initialize total_cost = 0
+    initialize node potentials
+
+    while a beneficial augmenting path exists:
+
+        calculate reduced costs using potentials
+
+        find shortest path in residual network
+
+        if no valid path exists:
+            break
+
+        determine available capacity on the path
+
+        augment flow along the path
+
+        update residual capacities
+        update node potentials
+
+        total_flow = total_flow + augmented_flow
+        total_cost = total_cost + path_cost
+
+    return total_flow, total_cost
+```
+
+The implementation uses Johnson potentials and reduced costs to find efficient augmenting paths.
+
+### 6.4 Mission Scheduling: Greedy, GA and Local Search
 
 A schedule is represented as a permutation of missions.
 
@@ -345,7 +416,44 @@ The hybrid GA+LS approach combines global exploration with local improvement.
 
 The meta-optimization layer can reduce the search effort when the available time budget is limited.
 
- 6.5 Infrastructure: Knapsack Solvers
+#### Pseudocode: Genetic Algorithm with Local Search
+
+```text
+GA_WITH_LOCAL_SEARCH(missions):
+
+    generate initial population
+
+    evaluate all schedules
+
+    repeat for each generation:
+
+        select parent schedules
+
+        create new schedules using crossover
+
+        apply mutation
+
+        evaluate new schedules
+
+        keep the best candidates
+
+    best = best schedule in population
+
+    repeat local search:
+
+        generate a neighboring schedule
+
+        evaluate neighboring schedule
+
+        if neighbor is better:
+            best = neighbor
+
+    return best
+```
+
+The pseudocode shows the general optimization process. The schedule decoder evaluates feasibility and objective value.
+
+### 6.5 Infrastructure: Knapsack Solvers
 
 The infrastructure module includes:
 
@@ -358,7 +466,34 @@ The core solver uses fractional bounds to fix variables that cannot improve the 
 
 This reduces the number of items that need to be considered on suitable instances.
 
- 6.6 Other Algorithms
+#### Pseudocode: Core Knapsack
+
+```text
+CORE_KNAPSACK(items, budget):
+
+    calculate value-to-cost ratios
+
+    sort items by ratio
+
+    calculate fractional upper bounds
+
+    identify variables that can be fixed
+
+    create reduced problem with remaining items
+
+    if reduced problem is suitable for DP:
+        solve using Dynamic Programming
+    else:
+        solve using Branch and Bound
+
+    combine fixed decisions with reduced solution
+
+    return selected items
+```
+
+The exact solving method depends on the reduced instance and the implementation's selection policy.
+
+### 6.6 Other Algorithms
 
 The repository also keeps simpler algorithms for comparison:
 
@@ -372,7 +507,7 @@ These implementations provide baselines for evaluating the optimized approaches.
 
 ---
 
- 7. Meta-Optimization Layer
+## 7. Meta-Optimization Layer
 
 The meta-optimization layer selects algorithms based on problem size, urgency, and computational budget.
 
@@ -391,7 +526,7 @@ This allows Chronos Nexus to balance solution quality and execution time.
 
 ---
 
- 8. Dynamic Events and Incremental Re-planning
+## 8. Dynamic Events and Incremental Re-planning
 
 The simulation supports several types of events:
 
@@ -427,7 +562,7 @@ Already-started missions are not cancelled by ordinary re-planning.
 
 ---
 
- 9. Prediction and Uncertainty
+## 9. Prediction and Uncertainty
 
 ### Prediction
 
@@ -435,27 +570,27 @@ The system estimates when a planet may run out of a resource.
 
 If daily consumption exceeds production:
 
-\[
+$$
 \Delta=production-consumption<0
-\]
+$$
 
 then the estimated time until shortage is:
 
-\[
+$$
 T_{shortage}=\frac{stock}{|\Delta|}
-\]
+$$
 
 For example, if a planet has 10,000 units and loses 400 units per day:
 
-\[
+$$
 T_{shortage}=\frac{10000}{400}=25\ days
-\]
+$$
 
 Planned incoming deliveries are included in the forecast to avoid ordering the same resources twice.
 
 A priority queue helps process predicted shortages efficiently.
 
- Uncertainty
+### Uncertainty
 
 The system accounts for uncertainty in route travel time and reliability.
 
@@ -466,7 +601,7 @@ The system accounts for uncertainty in route travel time and reliability.
 
 ---
 
- 10. Search-Space Reduction
+## 10. Search-Space Reduction
 
 Chronos Nexus uses several techniques to reduce unnecessary computation.
 
@@ -486,7 +621,7 @@ The benchmark experiments measure these reductions using explored nodes, candida
 
 ---
 
- 11. NP-Hard Components
+## 11. NP-Hard Components
 
 Some optimization problems in Chronos Nexus are computationally difficult.
 
@@ -505,7 +640,7 @@ Branch and Bound can provide an exact solution if it finishes without reaching i
 
 ---
 
- 12. Complexity Analysis
+## 12. Complexity Analysis
 
 Let:
 
@@ -517,30 +652,45 @@ Let:
 - \(n\) = number of infrastructure items.
 - \(B\) = scaled knapsack budget.
 - \(K\) = number of candidate spacecraft or suppliers.
+- \(A\) = number of flow augmentations.
+- \(P\) = population size.
+- \(G\) = number of genetic algorithm generations.
+- \(D\) = cost of decoding one schedule.
+- \(I\) = number of local-search iterations.
 
-The following table gives general theoretical bounds. Actual performance depends on graph structure, pruning, and implementation details.
+The following table presents general theoretical worst-case time and space bounds. Actual performance depends on input structure, pruning, and implementation details.
 
-| Algorithm | Time complexity | Space complexity |
+| Algorithm | Time complexity (worst case) | Space complexity |
 |---|---|---|
 | Dijkstra (binary heap) | \(O((V+E)\log V)\) | \(O(V+E)\) |
-| A* with ALT | Worst case \(O((V+E)\log V)\) | \(O(V+E+LV)\) |
+| A* with ALT | \(O((V+E)\log V)\) | \(O(V+E+LV)\) |
 | Landmark preprocessing | \(O(L(V+E)\log V)\) | \(O(LV)\) |
+| Bounded Pareto search | Depends on label limit and queue expansion limit | Depends on stored labels |
+| Successive shortest path (Min-Cost Flow) | \(O(AE\log V)\) with non-negative reduced costs and binary heap | \(O(V+E)\) |
 | Greedy knapsack | \(O(n\log n)\) | \(O(n)\) |
 | DP knapsack | \(O(nB)\) | \(O(B)\) with a one-dimensional table |
-| Branch and Bound | \(O(2^n)\) worst case | \(O(n)\) search depth |
-| Mission decoder | Depends on missions and candidate ships | \(O(M+S)\) |
+| Branch and Bound | \(O(2^n)\) | \(O(n)\) search depth |
+| Mission decoder | Depends on missions and candidate spacecraft | \(O(M+S)\) |
 | Genetic Algorithm | \(O(P\cdot G\cdot D)\) | \(O(PM)\) |
 | Local Search | \(O(I\cdot D)\) | \(O(M)\) |
 
-Here, \(P\) is population size, \(G\) is the number of generations, \(D\) is the cost of one schedule decoding, and \(I\) is the number of local-search iterations.
+### Complexity notes
 
-For min-cost flow, the successive shortest path complexity depends on the number of augmentations and the size of the residual network.
+- Dijkstra has a worst-case bound of \(O((V+E)\log V)\) when implemented with a binary heap.
+- A* with ALT has the same worst-case asymptotic bound as Dijkstra, although the heuristic can reduce the number of explored nodes in practice.
+- Landmark preprocessing requires running shortest-path calculations from the selected landmarks.
+- Min-cost flow complexity depends on the number of augmentations and the size of the residual network. The number of augmentations is not necessarily equal to the total number of transported units.
+- DP knapsack is pseudo-polynomial because its complexity depends on the numerical budget \(B\).
+- Branch and Bound has exponential worst-case time complexity, although pruning can reduce the search significantly.
+- Genetic Algorithm complexity depends on population size, number of generations, and the cost of evaluating each schedule.
+- Local Search complexity depends on the number of iterations and the cost of evaluating neighboring schedules.
+- The bounded Pareto search limits queue expansions to 20,000. Therefore, it does not guarantee the complete Pareto front.
 
-The bounded Pareto search has no polynomial guarantee for the complete Pareto front. Its implementation limits queue expansions to 20,000.
+The average running time of these algorithms depends on the distribution and structure of the input. The worst-case bounds are used here because they provide a general theoretical guarantee.
 
 ---
 
- 13. Correctness Analysis
+## 13. Correctness Analysis
 
 The implementation is supported by unit tests and algorithmic properties.
 
@@ -563,7 +713,7 @@ The scheduler tests also verify feasibility and prevent duplicate mission assign
 
 ---
 
- 14. Experimental Methodology
+## 14. Experimental Methodology
 
 Experiments use synthetic galaxies generated by `generator.py`.
 
@@ -605,9 +755,9 @@ Execution times are measured on the author's machine and can vary depending on h
 
 ---
 
- 15. Experimental Results
+## 15. Experimental Results
 
- 15.1 Scalability
+### 15.1 Scalability
 
 The following results are from the recorded reference runs.
 
@@ -623,7 +773,7 @@ The extreme dataset has not been evaluated in the reference experiments.
 
 The large dataset required significantly more computation, especially during infrastructure selection.
 
- 15.2 Baseline vs. Optimized System
+### 15.2 Baseline vs. Optimized System
 
 Small dataset:
 
@@ -640,7 +790,7 @@ On the small dataset, the baseline is faster and has a slightly higher score.
 
 Chronos Nexus explores fewer states and performs re-planning considerably faster. Its optimization overhead becomes more relevant when the problem size increases.
 
- 15.3 Routing
+### 15.3 Routing
 
 | Dataset | Dijkstra nodes/query | ALT nodes/query | Reduction | Dijkstra ms | ALT ms |
 |---|---:|---:|---:|---:|---:|
@@ -651,7 +801,7 @@ ALT returns the same route costs as Dijkstra in the tested queries.
 
 On the medium dataset, ALT explores approximately 80.5% fewer nodes and is faster per query.
 
- 15.4 Scheduling
+### 15.4 Scheduling
 
 Small dataset, 30-second budget:
 
@@ -666,7 +816,7 @@ GA + LS produces the highest objective among the tested methods.
 
 Greedy remains the fastest option, making it useful for larger instances where computation time is limited.
 
- 15.5 Infrastructure
+### 15.5 Infrastructure
 
 Selected results from the knapsack experiments:
 
@@ -678,13 +828,13 @@ Selected results from the knapsack experiments:
 | Random-ratio | 3,000 | 25,141.94 | 25,147.62 | Skipped | 25,147.62 |
 | Strongly correlated | 1,500 | 13,585.18 | 13,606.77* | 13,610.62 | 13,592.27* |
 
-\* B&B and Core+B&B were truncated by the node limit.
+* B&B and Core+B&B were truncated by the node limit.
 
 The core solver reaches the same value as B&B on the tested random instances while reducing the search effort.
 
 The strongly-correlated instance is more difficult. In this case, DP obtains the highest recorded value, while the node-limited B&B approaches are not guaranteed to be optimal.
 
- 15.6 Resource Allocation
+### 15.6 Resource Allocation
 
 | Supply | Method | Unmet units | Transport cost | Penalty | Total objective |
 |---|---|---:|---:|---:|---:|
@@ -697,7 +847,7 @@ With ample supply, min-cost flow satisfies all demand, although its total object
 
 With scarce supply, it reduces unmet demand and improves the total objective compared with greedy allocation.
 
- 15.7 Dynamic Re-planning
+### 15.7 Dynamic Re-planning
 
 | Method | Average re-plan | Maximum re-plan | Score | Total time |
 |---|---:|---:|---:|---:|
@@ -708,7 +858,7 @@ Incremental re-planning is approximately 11.8 times faster on average and reduce
 
 Full re-planning achieves a slightly higher score, while incremental re-planning reduces computational overhead.
 
- Proactive Look-ahead
+### Proactive Look-ahead
 
 | Policy | Shortage units | Shortage pairs | Survival | Score |
 |---|---:|---:|---:|---:|
@@ -722,7 +872,7 @@ The 3-day policy obtains a slightly higher score, showing that early deliveries 
 
 ---
 
- 16. Algorithm Comparison and Scalability
+## 16. Algorithm Comparison and Scalability
 
 | Problem | Algorithm | Main advantage | Limitation |
 |---|---|---|---|
@@ -744,7 +894,7 @@ However, the best algorithm depends on the size and characteristics of the input
 
 ---
 
- 17. Limitations
+## 17. Limitations
 
 - The computational time budget is soft and does not limit every simulation phase.
 - The extreme dataset has not been evaluated.
@@ -761,7 +911,7 @@ However, the best algorithm depends on the size and characteristics of the input
 
 ---
 
- 18. Conclusions and Future Work
+## 18. Conclusions and Future Work
 
 Chronos Nexus combines several algorithmic techniques to manage a dynamic interstellar civilization.
 
@@ -777,7 +927,7 @@ The experiments demonstrate:
 - Faster average re-planning with the incremental approach.
 - Fewer shortages with proactive resource planning.
 
- Future Improvements
+### Future Improvements
 
 1. Introduce hard time and memory limits across all optimization phases.
 2. Evaluate the extreme dataset.
@@ -790,4 +940,4 @@ The experiments demonstrate:
 
 ---
 
-Chronos Nexus** demonstrates how different algorithmic techniques can work together to solve a complex dynamic optimization problem while balancing solution quality and computational efficiency.
+Chronos Nexus demonstrates how different algorithmic techniques can work together to solve a complex dynamic optimization problem while balancing solution quality and computational efficiency.

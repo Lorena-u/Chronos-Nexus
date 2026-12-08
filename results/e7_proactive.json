@@ -8,10 +8,10 @@
  },
  {
   "policy": "short look-ahead (3 days)",
-  "shortage_units": 1425,
+  "shortage_units": 1424,
   "shortage_pairs": 36,
   "survival": 0.9999,
-  "score": 888.2
+  "score": 894.7
  },
  {
   "policy": "reactive (1 day)",

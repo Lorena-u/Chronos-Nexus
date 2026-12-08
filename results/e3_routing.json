@@ -6,13 +6,13 @@
   "dijkstra_nodes_per_query": 53,
   "alt_nodes_per_query": 13,
   "reduction_pct": 75.9,
-  "dijkstra_ms_per_query": 0.176,
-  "alt_ms_per_query": 0.092,
+  "dijkstra_ms_per_query": 0.171,
+  "alt_ms_per_query": 0.084,
   "worst_case_nodes_dijkstra": 100,
   "worst_case_nodes_alt": 59,
   "landmark_build_s": 0.001,
   "pareto_avg_routes": 4.5,
-  "pareto_ms_per_query": 4.89,
+  "pareto_ms_per_query": 2.15,
   "costs_identical": true
  },
  {
@@ -22,13 +22,13 @@
   "dijkstra_nodes_per_query": 501,
   "alt_nodes_per_query": 98,
   "reduction_pct": 80.5,
-  "dijkstra_ms_per_query": 2.905,
-  "alt_ms_per_query": 0.937,
+  "dijkstra_ms_per_query": 3.11,
+  "alt_ms_per_query": 0.932,
   "worst_case_nodes_dijkstra": 998,
   "worst_case_nodes_alt": 440,
-  "landmark_build_s": 0.019,
+  "landmark_build_s": 0.02,
   "pareto_avg_routes": 5,
-  "pareto_ms_per_query": 4.6,
+  "pareto_ms_per_query": 4.47,
   "costs_identical": true
  }
 ]
